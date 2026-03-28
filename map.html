@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ambulance Route Planner</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0d0f14; --surface: #151820; --surface2: #1c202c;
+    --border: rgba(255,255,255,0.07); --border-active: rgba(255,255,255,0.18);
+    --text: #e8eaf0; --text-muted: #6b7080; --text-dim: #3a3f50;
+    --accent-a: #00e5a0; --accent-b: #3d8bff; --accent-warn: #ff6b35;
+    --accent-route: #f5c518; --accent-sig: #ff3d3d; --accent-amb: #ff6b35;
+    --mono: 'Space Mono', monospace; --sans: 'DM Sans', sans-serif;
+  }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); }
+  .app { display: grid; grid-template-columns: 300px 1fr; grid-template-rows: 56px 1fr; height: 100vh; }
+
+  /* HEADER */
+  .header { grid-column: 1/-1; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; gap: 12px; }
+  .header-logo { width: 28px; height: 28px; background: var(--accent-warn); border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+  .header-title { font-family: var(--mono); font-size: 13px; font-weight: 700; letter-spacing: 0.05em; }
+  .hbadge { font-family: var(--mono); font-size: 10px; padding: 2px 8px; border-radius: 3px; letter-spacing: 0.06em; }
+  .hbadge-warn  { color: var(--accent-warn); background: rgba(255,107,53,0.12); border: 1px solid rgba(255,107,53,0.25); }
+  .hbadge-green { color: var(--accent-a);    background: rgba(0,229,160,0.08);  border: 1px solid rgba(0,229,160,0.2); }
+  .hbadge-red   { color: var(--accent-sig);  background: rgba(255,61,61,0.08);  border: 1px solid rgba(255,61,61,0.2); }
+  .hbadge-amb   { color: var(--accent-amb);  background: rgba(255,107,53,0.08); border: 1px solid rgba(255,107,53,0.25); }
+  .header-step { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
+  .header-step span { color: var(--accent-a); }
+
+  /* SIDEBAR */
+  .sidebar { background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; }
+  .sidebar-section { padding: 14px 20px; border-bottom: 1px solid var(--border); }
+  .section-label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; color: var(--text-muted); margin-bottom: 10px; }
+
+  /* engine card */
+  .engine-card { background: var(--surface2); border: 1px solid rgba(0,229,160,0.2); border-radius: 8px; padding: 10px 12px; }
+  .engine-row { display: flex; align-items: center; gap: 8px; }
+  .edot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-a); box-shadow: 0 0 5px var(--accent-a); animation: pulse 2s ease-in-out infinite; flex-shrink: 0; }
+  .ename { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--accent-a); }
+  .esub { font-size: 11px; color: var(--text-muted); margin-top: 3px; line-height: 1.5; }
+
+  /* mode buttons */
+  .mode-btns { display: flex; flex-direction: column; gap: 7px; }
+  .mode-btn { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); background: transparent; cursor: pointer; font-family: var(--sans); font-size: 13px; color: var(--text-muted); transition: all 0.15s; text-align: left; }
+  .mode-btn:hover { border-color: var(--border-active); color: var(--text); background: var(--surface2); }
+  .mode-btn.active-a { border-color: rgba(0,229,160,0.4); background: rgba(0,229,160,0.06); color: var(--accent-a); }
+  .mode-btn.active-b { border-color: rgba(61,139,255,0.4); background: rgba(61,139,255,0.06); color: var(--accent-b); }
+  .dot { width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 10px; font-weight: 700; flex-shrink: 0; }
+  .dot-a { background: rgba(0,229,160,0.15); color: var(--accent-a); border: 1px solid rgba(0,229,160,0.35); }
+  .dot-b { background: rgba(61,139,255,0.15); color: var(--accent-b); border: 1px solid rgba(61,139,255,0.35); }
+  .mbt { flex: 1; }
+  .mbt-title { font-weight: 500; font-size: 13px; }
+  .mbt-sub { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+  .check { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--border); flex-shrink: 0; transition: all 0.15s; }
+  .check.set-a { background: var(--accent-a); border-color: var(--accent-a); }
+  .check.set-b { background: var(--accent-b); border-color: var(--accent-b); }
+
+  /* coords */
+  .coord-cards { display: flex; flex-direction: column; gap: 7px; }
+  .coord-card { border-radius: 8px; padding: 8px 12px; border: 1px solid var(--border); background: var(--surface2); }
+  .coord-card-header { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+  .ctag { font-family: var(--mono); font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 3px; }
+  .ctag-a { background: rgba(0,229,160,0.12); color: var(--accent-a); }
+  .ctag-b { background: rgba(61,139,255,0.12); color: var(--accent-b); }
+  .cname { font-size: 12px; color: var(--text-muted); }
+  .cval { font-family: var(--mono); font-size: 11px; color: var(--text-dim); transition: color 0.2s; }
+  .cval.set { color: var(--text); }
+
+  /* action buttons */
+  .action-btn { width: 100%; padding: 10px; border-radius: 8px; font-family: var(--mono); font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.15s; letter-spacing: 0.04em; border: 1px solid; }
+  .btn-route   { border-color: rgba(245,197,24,0.35); background: rgba(245,197,24,0.08); color: var(--accent-route); }
+  .btn-route:hover:not(:disabled)   { background: rgba(245,197,24,0.15); border-color: rgba(245,197,24,0.55); }
+  .btn-signals { border-color: rgba(255,61,61,0.35);  background: rgba(255,61,61,0.08);  color: var(--accent-sig); margin-top: 7px; }
+  .btn-signals:hover:not(:disabled) { background: rgba(255,61,61,0.15); border-color: rgba(255,61,61,0.55); }
+  .action-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .action-btn.loading { animation: btnpulse 0.7s ease-in-out infinite; }
+  @keyframes btnpulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* ── STEP 4: Advance control panel ── */
+  .advance-panel {
+    background: var(--surface2);
+    border: 1px solid rgba(255,107,53,0.25);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .advance-label {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em;
+    color: var(--accent-amb); margin-bottom: 10px;
+  }
+
+  /* Progress slider */
+  .slider-wrap { position: relative; margin-bottom: 10px; }
+  #progress-slider {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 4px; border-radius: 2px; outline: none; cursor: pointer;
+    background: linear-gradient(to right, var(--accent-amb) 0%, var(--accent-amb) 0%, var(--border-active) 0%);
+  }
+  #progress-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent-amb); border: 2px solid #fff3;
+    cursor: pointer; box-shadow: 0 0 8px rgba(255,107,53,0.6);
+    transition: box-shadow 0.15s;
+  }
+  #progress-slider::-webkit-slider-thumb:hover { box-shadow: 0 0 12px rgba(255,107,53,0.9); }
+  #progress-slider::-moz-range-thumb {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent-amb); border: 2px solid #fff3;
+    cursor: pointer;
+  }
+  .slider-labels { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10px; color: var(--text-dim); margin-top: 3px; }
+
+  /* Step buttons */
+  .step-btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 10px; }
+  .step-btn {
+    padding: 8px 0; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text-muted);
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: all 0.12s; letter-spacing: 0.03em;
+  }
+  .step-btn:hover:not(:disabled) { border-color: rgba(255,107,53,0.4); color: var(--accent-amb); background: rgba(255,107,53,0.06); }
+  .step-btn:disabled { opacity: 0.25; cursor: not-allowed; }
+  .step-btn.reset-btn:hover:not(:disabled) { border-color: rgba(255,107,53,0.4); color: var(--accent-sig); }
+
+  /* Ambulance position readout */
+  .amb-readout {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px;
+  }
+  .amb-stat { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; }
+  .amb-stat-label { font-family: var(--mono); font-size: 9px; color: var(--text-dim); letter-spacing: 0.08em; margin-bottom: 2px; }
+  .amb-stat-value { font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--accent-amb); }
+  .amb-stat-unit  { font-size: 10px; color: var(--text-muted); }
+
+  /* Next signal readout */
+  .next-sig-card {
+    margin-top: 8px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px;
+  }
+  .next-sig-label { font-family: var(--mono); font-size: 9px; color: var(--text-dim); letter-spacing: 0.08em; margin-bottom: 4px; }
+  .next-sig-row { display: flex; align-items: baseline; gap: 8px; }
+  .next-sig-dist { font-family: var(--mono); font-size: 18px; font-weight: 700; color: var(--text); transition: color 0.3s; }
+  .next-sig-dist.warn  { color: #f5c518; }
+  .next-sig-dist.alert { color: var(--accent-sig); }
+  .next-sig-unit { font-size: 11px; color: var(--text-muted); }
+  .next-sig-name { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+
+  /* stats grid */
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .stat-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; }
+  .stat-label { font-family: var(--mono); font-size: 10px; color: var(--text-muted); margin-bottom: 3px; letter-spacing: 0.06em; }
+  .stat-value { font-family: var(--mono); font-size: 20px; font-weight: 700; color: var(--text); line-height: 1; }
+  .stat-unit { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+  .stat-card.hi-yellow .stat-value { color: var(--accent-route); }
+  .stat-card.hi-yellow { border-color: rgba(245,197,24,0.25); }
+  .stat-card.hi-red .stat-value { color: var(--accent-sig); }
+  .stat-card.hi-red { border-color: rgba(255,61,61,0.3); }
+
+  /* signal list */
+  .sig-list { display: flex; flex-direction: column; gap: 5px; max-height: 140px; overflow-y: auto; }
+  .sig-list::-webkit-scrollbar { width: 3px; }
+  .sig-list::-webkit-scrollbar-thumb { background: var(--border-active); border-radius: 2px; }
+  .sig-item { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: 6px; background: var(--surface2); border: 1px solid var(--border); cursor: pointer; transition: all 0.12s; }
+  .sig-item:hover { border-color: rgba(255,61,61,0.35); }
+  .sig-item.active-sig { border-color: rgba(245,197,24,0.5); background: rgba(245,197,24,0.05); }
+  .sig-num { width: 20px; height: 20px; border-radius: 50%; background: rgba(255,61,61,0.15); border: 1.5px solid rgba(255,61,61,0.4); display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 10px; font-weight: 700; color: var(--accent-sig); flex-shrink: 0; }
+  .sig-info { flex: 1; min-width: 0; }
+  .sig-coords { font-family: var(--mono); font-size: 10px; color: var(--text-muted); }
+  .sig-dist-label { font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
+  .sig-empty { font-size: 12px; color: var(--text-dim); text-align: center; padding: 12px 0; }
+
+  /* clear btn */
+  .clear-btn { width: calc(100% - 40px); margin: 0 20px 12px; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); font-family: var(--sans); font-size: 12px; cursor: pointer; transition: all 0.15s; }
+  .clear-btn:hover { border-color: rgba(255,107,53,0.4); color: var(--accent-warn); background: rgba(255,107,53,0.05); }
+
+  /* status */
+  .status-bar { padding: 11px 20px; display: flex; align-items: center; gap: 10px; background: var(--surface2); border-top: 1px solid var(--border); margin-top: auto; }
+  .sdot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .sdot.idle { background: var(--accent-a); box-shadow: 0 0 5px var(--accent-a); animation: pulse 2s ease-in-out infinite; }
+  .sdot.busy { background: var(--accent-route); box-shadow: 0 0 5px var(--accent-route); animation: pulse 0.5s ease-in-out infinite; }
+  .sdot.ok   { background: var(--accent-a); box-shadow: 0 0 5px var(--accent-a); animation: none; }
+  .sdot.err  { background: var(--accent-warn); box-shadow: 0 0 5px var(--accent-warn); animation: none; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.35} }
+  .stext { font-size: 12px; color: var(--text-muted); }
+
+  #map { z-index: 0; cursor: crosshair !important; }
+
+  .toast { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--surface); border: 1px solid var(--border-active); border-radius: 8px; padding: 10px 20px; font-size: 13px; color: var(--text); font-family: var(--mono); white-space: nowrap; z-index: 9999; opacity: 0; transition: all 0.2s ease; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.err  { border-color: rgba(255,107,53,0.5); color: var(--accent-warn); }
+
+  .leaflet-container { background: #0d1117 !important; font-family: var(--sans); }
+  .leaflet-tile { filter: brightness(0.82) saturate(0.6) hue-rotate(200deg); }
+  .leaflet-popup-content-wrapper { background: var(--surface) !important; border: 1px solid var(--border-active) !important; border-radius: 8px !important; box-shadow: none !important; color: var(--text) !important; font-family: var(--mono); font-size: 12px; }
+  .leaflet-popup-tip { background: var(--surface) !important; }
+  .leaflet-popup-close-button { color: var(--text-muted) !important; }
+  .leaflet-control-zoom a { background: var(--surface) !important; color: var(--text) !important; border-color: var(--border) !important; }
+  .leaflet-control-zoom a:hover { background: var(--surface2) !important; }
+  .leaflet-control-attribution { display: none; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="header">
+    <div class="header-logo">🚑</div>
+    <div class="header-title">GREENPATH</div>
+    <div class="hbadge hbadge-warn">PROTOTYPE</div>
+    <!-- <div class="hbadge hbadge-green">OSRM</div>
+    <div class="hbadge hbadge-red">OVERPASS</div>
+    <div class="hbadge hbadge-amb">MANUAL ADVANCE</div>
+    <div class="header-step">STEP <span>4 / 6</span> — ADVANCE CONTROL</div> -->
+  </header>
+
+  <aside class="sidebar">
+
+    <!-- Engine -->
+    <div class="sidebar-section">
+      <div class="section-label">ENGINES</div>
+      <div class="engine-card">
+        <div class="engine-row"><div class="edot"></div><div class="ename">OSRM + Overpass + Manual</div></div>
+        <div class="esub">Route · Signals · Ambulance position control</div>
+      </div>
+    </div>
+
+    <!-- Placement -->
+    <div class="sidebar-section">
+      <div class="section-label">PLACEMENT MODE</div>
+      <div class="mode-btns">
+        <button class="mode-btn active-a" id="btn-a" onclick="setMode('A')">
+          <div class="dot dot-a">A</div>
+          <div class="mbt"><div class="mbt-title">Set origin</div><div class="mbt-sub">Ambulance start</div></div>
+          <div class="check" id="check-a"></div>
+        </button>
+        <button class="mode-btn" id="btn-b" onclick="setMode('B')">
+          <div class="dot dot-b">B</div>
+          <div class="mbt"><div class="mbt-title">Set destination</div><div class="mbt-sub">Patient / hospital</div></div>
+          <div class="check" id="check-b"></div>
+        </button>
+      </div>
+    </div>
+
+    <!-- Coordinates -->
+    <div class="sidebar-section">
+      <div class="section-label">COORDINATES</div>
+      <div class="coord-cards">
+        <div class="coord-card">
+          <div class="coord-card-header"><span class="ctag ctag-a">A</span><span class="cname" id="name-a">not placed</span></div>
+          <div class="cval" id="coord-a">— , —</div>
+        </div>
+        <div class="coord-card">
+          <div class="coord-card-header"><span class="ctag ctag-b">B</span><span class="cname" id="name-b">not placed</span></div>
+          <div class="cval" id="coord-b">— , —</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Route + Signal buttons -->
+    <div class="sidebar-section">
+      <button class="action-btn btn-route"   id="route-btn" onclick="calculateRoute()" disabled>CALCULATE ROUTE</button>
+      <button class="action-btn btn-signals" id="sig-btn"   onclick="extractSignals()" disabled>EXTRACT SIGNALS</button>
+    </div>
+
+    <!-- ── STEP 4: Advance control ── -->
+    <div class="sidebar-section">
+      <div class="section-label">AMBULANCE CONTROL</div>
+      <div class="advance-panel">
+        <div class="advance-label">ROUTE PROGRESS</div>
+
+        <div class="slider-wrap">
+          <input type="range" id="progress-slider" min="0" max="1000" value="0"
+            oninput="onSliderMove(this.value)" disabled/>
+          <div class="slider-labels"><span>A</span><span id="pct-label">0%</span><span>B</span></div>
+        </div>
+
+        <div class="step-btns">
+          <button class="step-btn" id="btn-back"   onclick="stepAmbulance(-1)" disabled>◀ BACK</button>
+          <button class="step-btn reset-btn" id="btn-reset" onclick="resetAmbulance()" disabled>RESET</button>
+          <button class="step-btn" id="btn-fwd"    onclick="stepAmbulance(1)"  disabled>FWD ▶</button>
+        </div>
+
+        <div class="amb-readout">
+          <div class="amb-stat">
+            <div class="amb-stat-label">TRAVELLED</div>
+            <div class="amb-stat-value" id="amb-travelled">0.00</div>
+            <div class="amb-stat-unit">km</div>
+          </div>
+          <div class="amb-stat">
+            <div class="amb-stat-label">REMAINING</div>
+            <div class="amb-stat-value" id="amb-remaining">—</div>
+            <div class="amb-stat-unit">km</div>
+          </div>
+        </div>
+
+        <div class="next-sig-card">
+          <div class="next-sig-label">NEXT SIGNAL AHEAD</div>
+          <div class="next-sig-row">
+            <div class="next-sig-dist" id="next-sig-dist">—</div>
+            <div class="next-sig-unit" id="next-sig-unit">m away</div>
+          </div>
+          <div class="next-sig-name" id="next-sig-name">extract signals first</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Route stats -->
+    <div class="sidebar-section">
+      <div class="section-label">ROUTE STATS</div>
+      <div class="stats-grid">
+        <div class="stat-card hi-yellow">
+          <div class="stat-label">DISTANCE</div>
+          <div class="stat-value" id="stat-dist">—</div>
+          <div class="stat-unit" id="stat-dist-unit">km via roads</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">ETA</div>
+          <div class="stat-value" id="stat-eta">—</div>
+          <div class="stat-unit">minutes</div>
+        </div>
+        <div class="stat-card hi-red" style="grid-column:1/-1">
+          <div class="stat-label">SIGNALS ON ROUTE</div>
+          <div class="stat-value" id="stat-sigs">—</div>
+          <div class="stat-unit">traffic lights snapped to road</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Signal list -->
+    <div class="sidebar-section">
+      <div class="section-label">SIGNAL LIST</div>
+      <div class="sig-list" id="sig-list">
+        <div class="sig-empty">Extract signals to see list</div>
+      </div>
+    </div>
+
+    <button class="clear-btn" onclick="clearAll()">Clear all</button>
+
+    <div class="status-bar">
+      <div class="sdot idle" id="sdot"></div>
+      <div class="stext" id="stext">Click the map to place point A</div>
+    </div>
+  </aside>
+
+  <div id="map"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const OSRM     = 'https://router.project-osrm.org/route/v1/driving';
+const OVERPASS = 'https://overpass-api.de/api/interpreter';
+const SNAP_DIST = 35;   // metres — snap threshold for signals
+const STEP_PCT  = 0.02; // 2% of route per button press
+
+const map = L.map('map', { center: [19.076, 72.877], zoom: 13 });
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+map.zoomControl.setPosition('bottomright');
+
+let mode = 'A';
+let markerA = null, markerB = null;
+let pointA = null, pointB = null;
+let routeLayer = null, signalLayer = null, ambMarker = null;
+let routeCoords  = [];   // [[lat,lng], ...]
+let routeLengths = [];   // cumulative distances in metres, parallel to routeCoords
+let totalRouteLen = 0;
+let signals = [];        // snapped + sorted signals
+let ambProgress = 0;     // 0.0 → 1.0 along route
+
+// ─── Icons ────────────────────────────────────────────────────────────────────
+function makeIcon(label, fill, stroke) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:32px;height:32px;background:${fill};border:2.5px solid ${stroke};border-radius:50% 50% 50% 0;transform:rotate(-45deg);display:flex;align-items:center;justify-content:center;"><span style="transform:rotate(45deg);font-family:'Space Mono',monospace;font-size:11px;font-weight:700;color:#0d0f14;">${label}</span></div>`,
+    iconSize: [32, 32], iconAnchor: [10, 32], popupAnchor: [6, -30]
+  });
+}
+function makeSignalIcon(num) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:26px;height:26px;background:#1a0505;border:2px solid #ff3d3d;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 0 8px rgba(255,61,61,0.5);"><span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:#ff3d3d;">${num}</span></div>`,
+    iconSize: [26, 26], iconAnchor: [13, 13], popupAnchor: [0, -16]
+  });
+}
+function makeAmbIcon() {
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:36px;height:36px;background:#ff6b35;border:3px solid #fff3;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 0 16px rgba(255,107,53,0.8);font-size:18px;">🚑</div>`,
+    iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -20]
+  });
+}
+const iconA = makeIcon('A', '#00e5a0', '#00c97a');
+const iconB = makeIcon('B', '#3d8bff', '#1a6fd6');
+
+// ─── Geometry helpers ─────────────────────────────────────────────────────────
+function haversine(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const dLat = (lat2-lat1)*Math.PI/180, dLng = (lng2-lng1)*Math.PI/180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function buildRouteLengths() {
+  routeLengths = [0];
+  for (let i = 1; i < routeCoords.length; i++) {
+    routeLengths.push(routeLengths[i-1] + haversine(
+      routeCoords[i-1][0], routeCoords[i-1][1],
+      routeCoords[i][0],   routeCoords[i][1]
+    ));
+  }
+  totalRouteLen = routeLengths[routeLengths.length - 1];
+}
+
+// Given progress 0→1, return [lat, lng] interpolated along route
+function interpolateRoute(t) {
+  const target = t * totalRouteLen;
+  let lo = 0, hi = routeLengths.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (routeLengths[mid] <= target) lo = mid; else hi = mid;
+  }
+  const seg = routeLengths[lo+1] - routeLengths[lo];
+  const frac = seg > 0 ? (target - routeLengths[lo]) / seg : 0;
+  const lat = routeCoords[lo][0] + frac * (routeCoords[lo+1][0] - routeCoords[lo][0]);
+  const lng = routeCoords[lo][1] + frac * (routeCoords[lo+1][1] - routeCoords[lo][1]);
+  return [lat, lng];
+}
+
+function ptToSegDist(pLat, pLng, aLat, aLng, bLat, bLng) {
+  const dx = bLng-aLng, dy = bLat-aLat;
+  if (!dx && !dy) return haversine(pLat, pLng, aLat, aLng);
+  const t = Math.max(0, Math.min(1, ((pLng-aLng)*dx + (pLat-aLat)*dy)/(dx*dx+dy*dy)));
+  return haversine(pLat, pLng, aLat+t*dy, aLng+t*dx);
+}
+function distToRoute(lat, lng) {
+  let minD = Infinity;
+  for (let i = 0; i < routeCoords.length-1; i++) {
+    const d = ptToSegDist(lat, lng, routeCoords[i][0], routeCoords[i][1], routeCoords[i+1][0], routeCoords[i+1][1]);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+function routeProgress(lat, lng) {
+  let best = Infinity, bestIdx = 0, bestT = 0;
+  for (let i = 0; i < routeCoords.length-1; i++) {
+    const aLat = routeCoords[i][0], aLng = routeCoords[i][1];
+    const bLat = routeCoords[i+1][0], bLng = routeCoords[i+1][1];
+    const dx = bLng-aLng, dy = bLat-aLat;
+    const t = (dx||dy) ? Math.max(0, Math.min(1, ((lng-aLng)*dx+(lat-aLat)*dy)/(dx*dx+dy*dy))) : 0;
+    const d = haversine(lat, lng, aLat+t*dy, aLng+t*dx);
+    if (d < best) { best=d; bestIdx=i; bestT=t; }
+  }
+  return routeLengths[bestIdx] + bestT * (routeLengths[bestIdx+1] - routeLengths[bestIdx]);
+}
+
+// ─── UI helpers ───────────────────────────────────────────────────────────────
+function setMode(m) {
+  mode = m;
+  document.getElementById('btn-a').className = 'mode-btn'+(m==='A'?' active-a':'');
+  document.getElementById('btn-b').className = 'mode-btn'+(m==='B'?' active-b':'');
+  updateStatus();
+}
+function setDot(cls) { document.getElementById('sdot').className = 'sdot '+cls; }
+function setStatus(t) { document.getElementById('stext').textContent = t; }
+function checkRouteBtnState() { document.getElementById('route-btn').disabled = !(pointA&&pointB); }
+function checkSigBtnState()   { document.getElementById('sig-btn').disabled   = !routeCoords.length; }
+function checkAdvControls(on) {
+  ['progress-slider','btn-back','btn-fwd','btn-reset'].forEach(id => document.getElementById(id).disabled = !on);
+}
+
+let toastTimer;
+function showToast(msg, isErr=false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = 'toast show'+(isErr?' err':'');
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.className='toast', 3200);
+}
+function updateStatus() {
+  if (!pointA)                  setStatus('Click the map to place point A');
+  else if (!pointB)             setStatus('Point A set — click to place destination B');
+  else if (!routeCoords.length) setStatus('Both points set — click CALCULATE ROUTE');
+  else if (!signals.length)     setStatus('Route ready — extract signals then advance');
+  else                          setStatus('Drag slider or use buttons to move ambulance');
+}
+
+// ─── Ambulance movement ───────────────────────────────────────────────────────
+function onSliderMove(val) {
+  ambProgress = parseInt(val) / 1000;
+  moveAmbulance(ambProgress);
+}
+
+function stepAmbulance(dir) {
+  ambProgress = Math.max(0, Math.min(1, ambProgress + dir * STEP_PCT));
+  document.getElementById('progress-slider').value = Math.round(ambProgress * 1000);
+  moveAmbulance(ambProgress);
+}
+
+function resetAmbulance() {
+  ambProgress = 0;
+  document.getElementById('progress-slider').value = 0;
+  moveAmbulance(0);
+}
+
+function moveAmbulance(t) {
+  if (!routeCoords.length) return;
+
+  const [lat, lng] = interpolateRoute(t);
+  const travelledM = t * totalRouteLen;
+  const remainingM = (1 - t) * totalRouteLen;
+
+  // Place / move marker
+  if (!ambMarker) {
+    ambMarker = L.marker([lat, lng], { icon: makeAmbIcon(), zIndexOffset: 1000 }).addTo(map);
+  } else {
+    ambMarker.setLatLng([lat, lng]);
+  }
+
+  // Update slider fill gradient
+  const slider = document.getElementById('progress-slider');
+  slider.style.background = `linear-gradient(to right, var(--accent-amb) 0%, var(--accent-amb) ${t*100}%, rgba(255,255,255,0.1) ${t*100}%)`;
+
+  // Update readouts
+  document.getElementById('pct-label').textContent = Math.round(t*100)+'%';
+  document.getElementById('amb-travelled').textContent = (travelledM/1000).toFixed(2);
+  document.getElementById('amb-remaining').textContent = (remainingM/1000).toFixed(2);
+
+  // Next signal ahead
+  updateNextSignal(travelledM);
+
+  // Highlight active signal in list
+  updateSigListHighlight(travelledM);
+}
+
+function updateNextSignal(travelledM) {
+  const distEl  = document.getElementById('next-sig-dist');
+  const unitEl  = document.getElementById('next-sig-unit');
+  const nameEl  = document.getElementById('next-sig-name');
+
+  // Find first signal that is still ahead of ambulance
+  const next = signals.find(s => s._progress > travelledM);
+
+  if (!next) {
+    distEl.textContent = '—'; distEl.className = 'next-sig-dist';
+    unitEl.textContent = ''; nameEl.textContent = signals.length ? 'all signals passed' : 'no signals on route';
+    return;
+  }
+
+  const dist = Math.round(next._progress - travelledM);
+  distEl.textContent = dist < 1000 ? dist : (dist/1000).toFixed(2);
+  unitEl.textContent = dist < 1000 ? 'm away' : 'km away';
+  nameEl.textContent = `Signal #${signals.indexOf(next)+1} · ${(next._progress/1000).toFixed(2)} km mark`;
+
+  // Colour coding
+  distEl.className = 'next-sig-dist' + (dist < 500 ? (dist < 150 ? ' alert' : ' warn') : '');
+}
+
+function updateSigListHighlight(travelledM) {
+  const items = document.querySelectorAll('.sig-item');
+  signals.forEach((sig, i) => {
+    if (items[i]) {
+      const isNext = sig._progress > travelledM && (i===0 || signals[i-1]._progress <= travelledM);
+      items[i].className = 'sig-item' + (isNext ? ' active-sig' : '');
+    }
+  });
+}
+
+// ─── Map click ─────────────────────────────────────────────────────────────────
+map.on('click', function(e) {
+  const { lat, lng } = e.latlng;
+  if (mode==='A') {
+    if (markerA) map.removeLayer(markerA);
+    markerA = L.marker([lat,lng],{icon:iconA}).addTo(map).bindPopup(`<b>ORIGIN A</b><br>${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+    pointA = {lat,lng};
+    document.getElementById('coord-a').textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    document.getElementById('coord-a').classList.add('set');
+    document.getElementById('name-a').textContent = 'origin set';
+    document.getElementById('check-a').classList.add('set-a');
+    showToast('Point A placed — now set destination B');
+    setMode('B');
+  } else {
+    if (markerB) map.removeLayer(markerB);
+    markerB = L.marker([lat,lng],{icon:iconB}).addTo(map).bindPopup(`<b>DESTINATION B</b><br>${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+    pointB = {lat,lng};
+    document.getElementById('coord-b').textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    document.getElementById('coord-b').classList.add('set');
+    document.getElementById('name-b').textContent = 'destination set';
+    document.getElementById('check-b').classList.add('set-b');
+    showToast('Both points set — click CALCULATE ROUTE');
+    setMode('A');
+    map.fitBounds([[pointA.lat,pointA.lng],[pointB.lat,pointB.lng]],{padding:[60,60]});
+  }
+  checkRouteBtnState(); updateStatus();
+});
+
+// ─── Calculate Route ──────────────────────────────────────────────────────────
+async function calculateRoute() {
+  if (!pointA||!pointB) return;
+  const btn = document.getElementById('route-btn');
+  btn.disabled=true; btn.classList.add('loading'); btn.textContent='CALCULATING…';
+  setDot('busy'); setStatus('Fetching route from OSRM…');
+  try {
+    const url = `${OSRM}/${pointA.lng},${pointA.lat};${pointB.lng},${pointB.lat}?overview=full&geometries=geojson&steps=false`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`OSRM HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.code!=='Ok') throw new Error(data.message||data.code);
+
+    const leg = data.routes[0];
+    routeCoords = leg.geometry.coordinates.map(c=>[c[1],c[0]]);
+    buildRouteLengths();
+    clearSignals(true);
+    resetAmbulanceState();
+
+    if (routeLayer) map.removeLayer(routeLayer);
+    routeLayer = L.layerGroup([ 
+      L.polyline(routeCoords,{color:'#0d1117',weight:9,opacity:1}),
+      L.polyline(routeCoords,{color:'#f5c518',weight:4.5,opacity:0.95})
+    ]).addTo(map);
+    map.fitBounds(L.polyline(routeCoords).getBounds(),{padding:[50,50]});
+
+    const km   = (leg.distance/1000).toFixed(2);
+    const mins = Math.round(leg.duration/60);
+    document.getElementById('stat-dist').textContent = km;
+    document.getElementById('stat-dist-unit').textContent = 'km via roads';
+    document.getElementById('stat-eta').textContent = mins;
+    document.getElementById('amb-remaining').textContent = km;
+
+    setDot('ok');
+    btn.classList.remove('loading'); btn.textContent='RECALCULATE ROUTE'; btn.disabled=false;
+    checkSigBtnState();
+    setStatus(`Route: ${km} km · ~${mins} min — extract signals next`);
+    showToast(`Route drawn — ${km} km`);
+  } catch(err) {
+    setDot('err');
+    btn.classList.remove('loading'); btn.textContent='CALCULATE ROUTE'; btn.disabled=false;
+    showToast('Error: '+err.message, true);
+  }
+}
+
+// ─── Extract Signals ──────────────────────────────────────────────────────────
+async function extractSignals() {
+  if (!routeCoords.length) return;
+  const btn = document.getElementById('sig-btn');
+  btn.disabled=true; btn.classList.add('loading'); btn.textContent='QUERYING OSM…';
+  setDot('busy'); setStatus('Querying Overpass for traffic signals…');
+  try {
+    const lats = routeCoords.map(c=>c[0]), lngs = routeCoords.map(c=>c[1]);
+    const pad  = 0.002;
+    const bbox = `${Math.min(...lats)-pad},${Math.min(...lngs)-pad},${Math.max(...lats)+pad},${Math.max(...lngs)+pad}`;
+    const query = `[out:json][timeout:25];node["highway"="traffic_signals"](${bbox});out body;`;
+    const res = await fetch(OVERPASS,{method:'POST',body:'data='+encodeURIComponent(query)});
+    if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
+    const data = await res.json();
+
+    const rawNodes = data.elements;
+    const snapped  = rawNodes
+      .map(n=>({...n,_dist:distToRoute(n.lat,n.lon)}))
+      .filter(n=>n._dist<=SNAP_DIST);
+    snapped.forEach(n=>{n._progress=routeProgress(n.lat,n.lon);});
+    snapped.sort((a,b)=>a._progress-b._progress);
+    signals = snapped;
+
+    renderSignals();
+    checkAdvControls(true);
+
+    setDot('ok');
+    btn.classList.remove('loading'); btn.textContent='RE-EXTRACT SIGNALS'; btn.disabled=false;
+    document.getElementById('stat-sigs').textContent = signals.length;
+    setStatus(`${signals.length} signals found — drag slider to move ambulance`);
+    showToast(`${signals.length} signals on route — advance control unlocked`);
+    updateNextSignal(0);
+  } catch(err) {
+    setDot('err');
+    btn.classList.remove('loading'); btn.textContent='EXTRACT SIGNALS'; btn.disabled=false;
+    showToast('Error: '+err.message, true);
+  }
+}
+
+// ─── Render signals ───────────────────────────────────────────────────────────
+function renderSignals() {
+  clearSignals(false);
+  signalLayer = L.layerGroup().addTo(map);
+  const list = document.getElementById('sig-list');
+  list.innerHTML = '';
+  if (!signals.length) {
+    list.innerHTML='<div class="sig-empty">No signals on this route.<br>OSM data may be incomplete.</div>';
+    return;
+  }
+  signals.forEach((sig,i)=>{
+    const num = i+1;
+    const marker = L.marker([sig.lat,sig.lon],{icon:makeSignalIcon(num)})
+      .bindPopup(`<b>SIGNAL ${num}</b><br>${sig.lat.toFixed(5)}, ${sig.lon.toFixed(5)}<br>${(sig._progress/1000).toFixed(2)} km from A`)
+      .addTo(signalLayer);
+    const item = document.createElement('div');
+    item.className = 'sig-item';
+    item.innerHTML = `<div class="sig-num">${num}</div><div class="sig-info"><div class="sig-coords">${sig.lat.toFixed(4)}, ${sig.lon.toFixed(4)}</div><div class="sig-dist-label">${(sig._progress/1000).toFixed(2)} km from A</div></div>`;
+    item.onclick = ()=>{ map.setView([sig.lat,sig.lon],17); marker.openPopup(); };
+    list.appendChild(item);
+  });
+}
+
+function clearSignals(resetData=true) {
+  if (signalLayer) { map.removeLayer(signalLayer); signalLayer=null; }
+  if (resetData) {
+    signals=[];
+    document.getElementById('sig-list').innerHTML='<div class="sig-empty">Extract signals to see list</div>';
+    document.getElementById('stat-sigs').textContent='—';
+    document.getElementById('next-sig-dist').textContent='—';
+    document.getElementById('next-sig-dist').className='next-sig-dist';
+    document.getElementById('next-sig-unit').textContent='';
+    document.getElementById('next-sig-name').textContent='extract signals first';
+  }
+}
+
+function resetAmbulanceState() {
+  if (ambMarker) { map.removeLayer(ambMarker); ambMarker=null; }
+  ambProgress=0;
+  document.getElementById('progress-slider').value=0;
+  document.getElementById('progress-slider').style.background='';
+  document.getElementById('pct-label').textContent='0%';
+  document.getElementById('amb-travelled').textContent='0.00';
+  document.getElementById('amb-remaining').textContent='—';
+  checkAdvControls(false);
+}
+
+// ─── Clear all ────────────────────────────────────────────────────────────────
+function clearAll() {
+  if (markerA)    { map.removeLayer(markerA);    markerA=null; }
+  if (markerB)    { map.removeLayer(markerB);    markerB=null; }
+  if (routeLayer) { map.removeLayer(routeLayer); routeLayer=null; }
+  clearSignals(true);
+  resetAmbulanceState();
+  pointA=null; pointB=null; routeCoords=[]; routeLengths=[]; totalRouteLen=0;
+
+  ['coord-a','coord-b'].forEach(id=>{
+    document.getElementById(id).textContent='— , —';
+    document.getElementById(id).classList.remove('set');
+  });
+  document.getElementById('name-a').textContent='not placed';
+  document.getElementById('name-b').textContent='not placed';
+  document.getElementById('check-a').className='check';
+  document.getElementById('check-b').className='check';
+  document.getElementById('stat-dist').textContent='—';
+  document.getElementById('stat-dist-unit').textContent='km via roads';
+  document.getElementById('stat-eta').textContent='—';
+  document.getElementById('route-btn').textContent='CALCULATE ROUTE';
+  document.getElementById('sig-btn').textContent='EXTRACT SIGNALS';
+  document.getElementById('sdot').className='sdot idle';
+
+  setMode('A'); checkRouteBtnState(); checkSigBtnState();
+  showToast('Cleared — place point A to start');
+}
+
+updateStatus();
+checkAdvControls(false);
+</script>
+</body>
+</html> 
